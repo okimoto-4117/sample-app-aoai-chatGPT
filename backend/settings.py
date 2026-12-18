@@ -129,7 +129,8 @@ class _AzureOpenAISettings(BaseSettings):
     function_call_azure_functions_tools_base_url: Optional[str] = None
     function_call_azure_functions_tool_key: Optional[str] = None
     function_call_azure_functions_tool_base_url: Optional[str] = None
-    
+    system_message_file: Optional[str] = None  # AZURE_OPENAI_SYSTEM_MESSAGE_FILE
+
     @field_validator('tools', mode='before')
     @classmethod
     def deserialize_tools(cls, tools_json_str: str) -> List[_AzureOpenAITool]:
@@ -167,14 +168,29 @@ class _AzureOpenAISettings(BaseSettings):
     @model_validator(mode="after")
     def ensure_endpoint(self) -> Self:
         if self.endpoint:
-            return Self
-        
+            return self
+
         elif self.resource:
             self.endpoint = f"https://{self.resource}.openai.azure.com"
-            return Self
-        
-        raise ValidationError("AZURE_OPENAI_ENDPOINT or AZURE_OPENAI_RESOURCE is required")
-        
+            return self
+
+        raise ValueError("AZURE_OPENAI_ENDPOINT or AZURE_OPENAI_RESOURCE is required")
+
+    @model_validator(mode="after")
+    def load_system_message_file(self) -> Self:
+        if self.system_message_file:
+            path = self.system_message_file
+            if not os.path.isabs(path):
+                # リポジトリ直下からの相対パス（.env と同じ基準）
+                path = os.path.join(os.path.dirname(os.path.dirname(__file__)), path)
+            if os.path.exists(path):
+                with open(path, encoding="utf-8-sig") as f:
+                    self.system_message = self.system_message + "\n\n" + f.read()
+                logging.info(f"System message file loaded: {path}")
+            else:
+                logging.warning(f"System message file not found: {path}")
+        return self
+
     def extract_embedding_dependency(self) -> Optional[dict]:
         if self.embedding_name:
             return {
